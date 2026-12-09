@@ -46,3 +46,16 @@ def create_rsvp(event_id: str, user_id: UserID):
         if rsvp is None:
             raise HTTPException(409, "You have already RSVPed to this event")
     return {"rsvp": rsvp}
+
+
+@router.delete("/{event_id}/rsvp/me", status_code=204)
+def delete_own_rsvp(event_id: str, user_id: UserID):
+    event_id = checked_id(event_id)
+    with transaction() as conn, conn.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM rsvps WHERE event_id = %s AND attendee_id = %s",
+            (event_id, user_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "RSVP not found")
+    return Response(status_code=204)

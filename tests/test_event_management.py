@@ -27,8 +27,20 @@ def test_create_rsvp_and_reject_duplicate(client):
     assert client.post("/api/events/999/rsvp", headers=headers).status_code == 404
 
 
+def test_cancel_only_own_rsvp(client):
+    headers = auth(client)
+    assert client.delete("/api/events/1/rsvp/me", headers=headers).status_code == 404
+    assert client.post("/api/events/1/rsvp", headers=headers).status_code == 201
+    removed = client.delete("/api/events/1/rsvp/me", headers=headers)
+    assert removed.status_code == 204
+    assert removed.content == b""
+    assert client.delete("/api/events/1/rsvp/me", headers=headers).status_code == 404
+    assert client.post("/api/events/1/rsvp", headers=headers).status_code == 201
+
+
 @pytest.mark.parametrize(("method", "path"), [
     ("post", "/api/events/1/rsvp"),
+    ("delete", "/api/events/1/rsvp/me"),
 ])
 def test_protected_routes_reject_missing_or_invalid_token(client, method, path):
     request = getattr(client, method)
