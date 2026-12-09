@@ -38,7 +38,30 @@ def test_cancel_only_own_rsvp(client):
     assert client.post("/api/events/1/rsvp", headers=headers).status_code == 201
 
 
+def test_create_event_organiser_always_from_token(client):
+    headers = auth(client)
+    response = client.post("/api/events", headers=headers, json={**EVENT, "organiser_id": 2})
+    assert response.status_code == 201
+    event = response.json()["event"]
+    assert event["organiser_id"] == 1
+    assert event["venue_id"] == 2
+    assert client.get(f"/api/events/{event['id']}").json()["event"]["title"] == EVENT["title"]
+
+
+@pytest.mark.parametrize("values", [
+    {},
+    {**EVENT, "starts_at": "yesterday"},
+    {**EVENT, "starts_at": "2027-06-19T18:30:00"},
+    {**EVENT, "ends_at": EVENT["starts_at"]},
+    {**EVENT, "venue_id": True},
+    {**EVENT, "venue_id": 999},
+])
+def test_create_event_validation(client, values):
+    assert client.post("/api/events", headers=auth(client), json=values).status_code == 400
+
+
 @pytest.mark.parametrize(("method", "path"), [
+    ("post", "/api/events"),
     ("post", "/api/events/1/rsvp"),
     ("delete", "/api/events/1/rsvp/me"),
 ])

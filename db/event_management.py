@@ -1,14 +1,22 @@
 """Authenticated event management and RSVP routes."""
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
+from psycopg2 import sql
 from psycopg2.extras import RealDictCursor
 
-from db.auth import authenticated_user
+from db.auth import authenticated_user, text_field
 from db.connection import transaction
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 UserID = Annotated[int, Depends(authenticated_user)]
+EVENT_FIELDS = (
+    "id", "title", "description", "starts_at", "ends_at",
+    "venue_id", "organiser_id", "created_at",
+)
+RETURNING = sql.SQL(", ").join(map(sql.Identifier, EVENT_FIELDS))
+WRITABLE = {"title", "description", "starts_at", "ends_at", "venue_id"}
 
 
 def checked_id(raw):
@@ -27,6 +35,47 @@ def event_exists(cursor, event_id):
     if event is None:
         raise HTTPException(404, "Event not found")
     return event["organiser_id"]
+
+
+def venue_exists(cursor, venue_id):
+    cursor.execute("SELECT 1 FROM venues WHERE id = %s", (venue_id,))
+    if cursor.fetchone() is None:
+        raise HTTPException(400, "Unknown venue_id")
+
+
+def event_fields(data, *, partial=False):
+    if not isinstance(data, dict):
+        raise HTTPException(400, "The request body must be a JSON object")
+    # Identity and other server-managed fields are never read from the body.
+    fields = {key: value for key, value in data.items() if key in WRITABLE}
+    required = {"title", "starts_at", "ends_at", "venue_id"}
+    if not partial and not required <= fields.keys():
+        raise HTTPException(400, "title, starts_at, ends_at and venue_id are required")
+    if "title" in fields:
+        fields["title"] = text_field(fields, "title", 255).strip()
+    description = fields.get("description")
+    if description is not None and (not isinstance(description, str) or len(description) > 255):
+        raise HTTPException(400, "description must be a string of at most 255 characters")
+    if "venue_id" in fields:
+        venue_id = fields["venue_id"]
+        if type(venue_id) is not int or not 0 < venue_id <= 2_147_483_647:
+            raise HTTPException(400, "venue_id must be a positive integer")
+    for key in ("starts_at", "ends_at"):
+        if key not in fields:
+            continue
+        try:
+            instant = datetime.fromisoformat(fields[key])
+            if instant.utcoffset() is None:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise HTTPException(400, f"{key} must be an ISO 8601 timestamp with a timezone") from None
+        fields[key] = instant
+    return fields
+
+
+def check_range(starts_at, ends_at):
+    if ends_at <= starts_at:
+        raise HTTPException(400, "ends_at must be after starts_at")
 
 
 @router.post("/{event_id}/rsvp", status_code=201)
@@ -59,3 +108,23 @@ def delete_own_rsvp(event_id: str, user_id: UserID):
         if cursor.rowcount == 0:
             raise HTTPException(404, "RSVP not found")
     return Response(status_code=204)
+
+
+@router.post("", status_code=201)
+def create_event(user_id: UserID, data: Annotated[object, Body()] = None):
+    values = event_fields(data)
+    check_range(values["starts_at"], values["ends_at"])
+    with transaction() as conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
+        venue_exists(cursor, values["venue_id"])
+        cursor.execute(
+            sql.SQL(
+                """INSERT INTO events (title, description, starts_at, ends_at, venue_id, organiser_id)
+                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING {}"""
+            ).format(RETURNING),
+            (
+                values["title"], values.get("description"), values["starts_at"],
+                values["ends_at"], values["venue_id"], user_id,
+            ),
+        )
+        event = cursor.fetchone()
+    return {"event": event}

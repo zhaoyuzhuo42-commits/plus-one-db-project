@@ -42,6 +42,7 @@ database with data you want to keep. Open the interactive API docs at
 | `POST /api/auth/login` | Returns a one-hour signed JWT for valid credentials. |
 | `POST /api/events/{id}/rsvp` | Records the signed-in user's attendance. |
 | `DELETE /api/events/{id}/rsvp/me` | Cancels only the signed-in user's RSVP. |
+| `POST /api/events` | Creates an event with the signed-in user as organiser. |
 
 ## Tests
 
