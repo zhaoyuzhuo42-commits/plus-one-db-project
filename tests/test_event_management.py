@@ -60,10 +60,35 @@ def test_create_event_validation(client, values):
     assert client.post("/api/events", headers=auth(client), json=values).status_code == 400
 
 
+def test_organiser_can_patch_one_field_and_not_change_organiser(client):
+    headers = auth(client)
+    original = client.get("/api/events/1").json()["event"]
+    reply = client.patch(
+        "/api/events/1", headers=headers, json={"description": "Updated text", "organiser_id": 2},
+    )
+    assert reply.status_code == 200
+    result = reply.json()["event"]
+    assert result["description"] == "Updated text"
+    assert result["organiser_id"] == 1
+    assert result["title"] == original["title"]
+    assert result["starts_at"] == original["starts_at"]
+    assert result["ends_at"] == original["ends_at"]
+
+
+def test_patch_validates_full_resulting_date_range(client):
+    headers = auth(client)
+    assert client.patch("/api/events/1", headers=headers, json={"starts_at": "invalid"}).status_code == 400
+    assert client.patch(
+        "/api/events/1", headers=headers, json={"ends_at": "2000-06-19T20:30:00+01:00"},
+    ).status_code == 400
+    assert client.patch("/api/events/999", headers=headers, json={}).status_code == 404
+
+
 @pytest.mark.parametrize(("method", "path"), [
     ("post", "/api/events"),
     ("post", "/api/events/1/rsvp"),
     ("delete", "/api/events/1/rsvp/me"),
+    ("patch", "/api/events/1"),
 ])
 def test_protected_routes_reject_missing_or_invalid_token(client, method, path):
     request = getattr(client, method)

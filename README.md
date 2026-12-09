@@ -43,6 +43,7 @@ database with data you want to keep. Open the interactive API docs at
 | `POST /api/events/{id}/rsvp` | Records the signed-in user's attendance. |
 | `DELETE /api/events/{id}/rsvp/me` | Cancels only the signed-in user's RSVP. |
 | `POST /api/events` | Creates an event with the signed-in user as organiser. |
+| `PATCH /api/events/{id}` | Updates only the supplied fields; organiser only. |
 
 ## Tests
 

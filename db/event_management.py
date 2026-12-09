@@ -128,3 +128,30 @@ def create_event(user_id: UserID, data: Annotated[object, Body()] = None):
         )
         event = cursor.fetchone()
     return {"event": event}
+
+
+@router.patch("/{event_id}")
+def update_event(event_id: str, user_id: UserID, data: Annotated[object, Body()] = None):
+    event_id = checked_id(event_id)
+    with transaction() as conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
+        cursor.execute("SELECT * FROM events WHERE id = %s FOR UPDATE", (event_id,))
+        original = cursor.fetchone()
+        if original is None:
+            raise HTTPException(404, "Event not found")
+        if original["organiser_id"] != user_id:
+            raise HTTPException(403, "Only the organiser can update this event")
+        values = event_fields(data, partial=True)
+        check_range(values.get("starts_at", original["starts_at"]), values.get("ends_at", original["ends_at"]))
+        if "venue_id" in values:
+            venue_exists(cursor, values["venue_id"])
+        if not values:
+            return {"event": original}
+        assignments = sql.SQL(", ").join(
+            sql.SQL("{} = %s").format(sql.Identifier(key)) for key in values
+        )
+        cursor.execute(
+            sql.SQL("UPDATE events SET {} WHERE id = %s RETURNING {}").format(assignments, RETURNING),
+            (*values.values(), event_id),
+        )
+        updated = cursor.fetchone()
+    return {"event": updated}
