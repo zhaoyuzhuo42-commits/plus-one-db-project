@@ -1,27 +1,24 @@
 from fastapi import APIRouter, HTTPException
-import bcrypt
-import jwt
-import os
-from db.connection import get_connection
+from db.connection import transaction
 
 
 router = APIRouter(prefix="/api", tags=["events"])
 @router.get("/events")
 def get_all_events():
-    with get_connection() as conn:
+    with transaction() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
-                SELECT 
-                    events.id, 
-                    events.title, 
-                    events.starts_at, 
-                    events.ends_at, 
-                    CONCAT (v.name, ', ', v.address) AS location 
-                FROM events 
+                SELECT
+                    events.id,
+                    events.title,
+                    events.starts_at,
+                    events.ends_at,
+                    CONCAT_WS(', ', v.name, v.address) AS location
+                FROM events
                 JOIN venues v ON events.venue_id = v.id
-                ORDER BY events.starts_at ASC;
+                ORDER BY events.starts_at ASC, events.id ASC;
             """)
-    
+
             rows = cursor.fetchall()
 
             events_data = [
@@ -31,10 +28,10 @@ def get_all_events():
                     "starts_at": r[2],
                     "ends_at": r[3],
                     "location": r[4]
-                } 
+                }
                 for r in rows
             ]
-    
+
     return {"events": events_data}
 
 @router.get("/events/{event_id}")
@@ -46,7 +43,9 @@ def get_event_id(event_id):
             status_code=400,
             detail= "id is not a valid integer"
         )
-    with get_connection() as conn:
+    if not -(2**31) <= event_id < 2**31:
+        raise HTTPException(400, "id is outside the supported integer range")
+    with transaction() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
                 SELECT
@@ -64,7 +63,7 @@ def get_event_id(event_id):
                 where events.id = %s;
             """,(event_id,))
 
-            row = cursor.fetchone() 
+            row = cursor.fetchone()
 
             if row is None:
                 raise HTTPException(
@@ -82,44 +81,3 @@ def get_event_id(event_id):
                     "created_at": row[8]
                 }
     return {"event": events_data}
-
-@router.post("/auth/login")
-def login(credentials: dict):
-    email = credentials.get("email")
-    password = credentials.get("password")
-    if not email or not password:
-        raise HTTPException(
-            status_code = 400,
-            detail = "Email and Password are required."
-        )
-
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute("""
-            SELECT id, email, password
-            FROM users
-            WHERE email = %s""",
-            (email,))
-            user = cursor.fetchone()
-
-    if user is None:
-        raise HTTPException(
-            status_code= 401,
-            detail= "invalid credentials"
-        )
-
-    if not bcrypt.checkpw(
-    password.encode("utf-8"),
-    user[2].encode("utf-8")
-):
-        raise HTTPException(
-            status_code= 401,
-            detail= "invalid credentials"
-        )
-    token = jwt.encode(
-    {"sub": str(user[0])},
-    os.getenv("JWT_SECRET"),
-    algorithm="HS256"
-)
-
-    return {"token": token}

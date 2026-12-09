@@ -1,13 +1,4 @@
-import pytest
 import json
-from fastapi.testclient import TestClient
-from main import app
-
-
-@pytest.fixture
-def client():
-    return TestClient(app)
-
 
 #get events
 def test_get_all_events_returns_200(client):

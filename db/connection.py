@@ -1,9 +1,25 @@
+"""PostgreSQL connections with an explicit transaction and lifetime."""
+from contextlib import contextmanager
 import os
-import psycopg2
+
 from dotenv import load_dotenv
+import psycopg2
 
 load_dotenv()
+
+
 def get_connection():
-    database_url = os.getenv("DATABASE_URL")
-    conn = psycopg2.connect(database_url)
-    return conn
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        raise RuntimeError("Set DATABASE_URL before connecting to PostgreSQL")
+    return psycopg2.connect(url)
+
+
+@contextmanager
+def transaction():
+    connection = get_connection()
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
