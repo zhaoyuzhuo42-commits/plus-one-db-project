@@ -1,0 +1,36 @@
+import pytest
+
+EVENT = {
+    "title": "Summer Rooftop Social",
+    "description": "Networking and live music.",
+    "starts_at": "2027-06-19T18:30:00+01:00",
+    "ends_at": "2027-06-19T20:30:00+01:00",
+    "venue_id": 2,
+}
+
+
+def auth(client, user="alice"):
+    reply = client.post(
+        "/api/auth/login", json={"email": f"{user}@example.com", "password": "password123"},
+    )
+    assert reply.status_code == 200, reply.text
+    return {"Authorization": "Bearer " + reply.json()["token"]}
+
+
+def test_create_rsvp_and_reject_duplicate(client):
+    headers = auth(client)
+    response = client.post("/api/events/1/rsvp", headers=headers, json={"attendee_id": 5})
+    assert response.status_code == 201
+    assert response.json()["rsvp"]["attendee_id"] == 1
+    assert response.json()["rsvp"]["event_id"] == 1
+    assert client.post("/api/events/1/rsvp", headers=headers).status_code == 409
+    assert client.post("/api/events/999/rsvp", headers=headers).status_code == 404
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("post", "/api/events/1/rsvp"),
+])
+def test_protected_routes_reject_missing_or_invalid_token(client, method, path):
+    request = getattr(client, method)
+    assert request(path).status_code == 401
+    assert request(path, headers={"Authorization": "Bearer not-a-token"}).status_code == 401

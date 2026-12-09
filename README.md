@@ -40,6 +40,7 @@ database with data you want to keep. Open the interactive API docs at
 | `GET /api/events/{id}` | Gets one event with its venue details. |
 | `POST /api/auth/register` | Creates an account without returning its password. |
 | `POST /api/auth/login` | Returns a one-hour signed JWT for valid credentials. |
+| `POST /api/events/{id}/rsvp` | Records the signed-in user's attendance. |
 
 ## Tests
 
