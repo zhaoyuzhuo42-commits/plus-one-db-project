@@ -45,6 +45,7 @@ database with data you want to keep. Open the interactive API docs at
 | `POST /api/events` | Creates an event with the signed-in user as organiser. |
 | `PATCH /api/events/{id}` | Updates only the supplied fields; organiser only. |
 | `GET /api/events/{id}/attendees` | Lists attendees; organiser only. |
+| `GET /api/user/me/events` | Returns the signed-in user's RSVPs, starting with the earliest event, plus rank and RSVP count. |
 
 ## Tests
 
