@@ -37,6 +37,11 @@ def event_exists(cursor, event_id):
     return event["organiser_id"]
 
 
+def require_organiser(cursor, event_id, user_id):
+    if event_exists(cursor, event_id) != user_id:
+        raise HTTPException(403, "Only the organiser can access this resource")
+
+
 def venue_exists(cursor, venue_id):
     cursor.execute("SELECT 1 FROM venues WHERE id = %s", (venue_id,))
     if cursor.fetchone() is None:
@@ -155,3 +160,21 @@ def update_event(event_id: str, user_id: UserID, data: Annotated[object, Body()]
         )
         updated = cursor.fetchone()
     return {"event": updated}
+
+
+@router.get("/{event_id}/attendees")
+def get_attendees(event_id: str, user_id: UserID):
+    event_id = checked_id(event_id)
+    with transaction() as conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
+        require_organiser(cursor, event_id, user_id)
+        cursor.execute(
+            """
+            SELECT u.id, u.name, u.email
+            FROM rsvps r JOIN users u ON u.id = r.attendee_id
+            WHERE r.event_id = %s
+            ORDER BY u.name, u.id
+            """,
+            (event_id,),
+        )
+        attendees = cursor.fetchall()
+    return {"attendees": attendees}

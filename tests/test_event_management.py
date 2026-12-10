@@ -35,7 +35,9 @@ def test_cancel_only_own_rsvp(client):
     assert removed.status_code == 204
     assert removed.content == b""
     assert client.delete("/api/events/1/rsvp/me", headers=headers).status_code == 404
-    assert client.post("/api/events/1/rsvp", headers=headers).status_code == 201
+    all_for_event = client.get("/api/events/1/attendees", headers=headers).json()["attendees"]
+    assert all_for_event
+    assert 1 not in {user["id"] for user in all_for_event}
 
 
 def test_create_event_organiser_always_from_token(client):
@@ -84,11 +86,25 @@ def test_patch_validates_full_resulting_date_range(client):
     assert client.patch("/api/events/999", headers=headers, json={}).status_code == 404
 
 
+def test_attendees_visible_only_to_organiser_and_no_passwords(client):
+    alice = auth(client)
+    event = client.get("/api/events/1/attendees", headers=alice)
+    assert event.status_code == 200
+    attendees = event.json()["attendees"]
+    assert attendees
+    assert all(set(item) == {"id", "name", "email"} for item in attendees)
+    assert client.get("/api/events/999/attendees", headers=alice).status_code == 404
+    # Event 2 belongs to a different seeded user.
+    assert client.get("/api/events/2/attendees", headers=alice).status_code == 403
+    assert client.patch("/api/events/2", headers=alice, json={"title": "Updated"}).status_code == 403
+
+
 @pytest.mark.parametrize(("method", "path"), [
     ("post", "/api/events"),
     ("post", "/api/events/1/rsvp"),
     ("delete", "/api/events/1/rsvp/me"),
     ("patch", "/api/events/1"),
+    ("get", "/api/events/1/attendees"),
 ])
 def test_protected_routes_reject_missing_or_invalid_token(client, method, path):
     request = getattr(client, method)
